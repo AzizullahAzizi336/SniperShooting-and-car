@@ -26,11 +26,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          find project -type f \\( -name '*.js' -o -name '*.html' \\) -print0 | while IFS= read -r -d '' f; do
-            if grep -Eiq 'map|unlock|locked|level|stage|select' "$f"; then
-              echo "===== $f ====="
-              grep -Ein -C 2 'unlock|locked|mapSelect|map-select|mapId|maps\s*=|levels\s*=|stage|selectMap|loadMap' "$f" | head -240 || true
-            fi
+          find project -type f -print0 | while IFS= read -r -d '' f; do
+            case "$f" in
+              *.js|*.html)
+                if grep -Eiq 'map|unlock|locked|level|stage|select' "$f"; then
+                  echo "===== $f ====="
+                  grep -Ein -C 2 'unlock|locked|mapSelect|map-select|mapId|maps[[:space:]]*=|levels[[:space:]]*=|stage|selectMap|loadMap' "$f" | head -240 || true
+                fi
+                ;;
+            esac
           done
       - name: Locate Android project and inspect configuration
         id: project
