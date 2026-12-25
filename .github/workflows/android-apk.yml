@@ -1,0 +1,68 @@
+name: Build Android APK
+on:
+  push:
+    paths:
+      - '.github/workflows/android-apk.yml'
+      - '**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Unpack project archive
+        run: |
+          set -e
+          mkdir -p project
+          archives="$(find . -maxdepth 3 -type f -iname '*.zip' -not -path './project/*')"
+          if [ -z "$archives" ]; then
+            echo "No ZIP project archive found."
+            find . -maxdepth 3 -type f | head -100
+            exit 1
+          fi
+          while IFS= read -r archive; do
+            echo "Extracting $archive"
+            unzip -oq "$archive" -d project
+          done <<< "$archives"
+          echo "Project files:"
+          find project -maxdepth 4 -type f | head -200
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build Android Gradle project
+        run: |
+          set -e
+          cd project
+          wrapper="$(find . -type f -name gradlew -print -quit)"
+          if [ -n "$wrapper" ]; then
+            cd "$(dirname "$wrapper")"
+            chmod +x ./gradlew
+            ./gradlew --no-daemon assembleDebug
+          elif find . -type f \( -name build.gradle -o -name build.gradle.kts \) | grep -q .; then
+            sudo apt-get update
+            sudo apt-get install -y gradle
+            gradle --no-daemon assembleDebug
+          else
+            echo "No Gradle Android project found in archive."
+            echo "Archive may be a Unity/Godot/web project or source-only project."
+            exit 2
+          fi
+      - name: Collect APK
+        if: success()
+        run: |
+          mkdir -p output
+          find project -type f -path '*/build/outputs/apk/*/*.apk' -exec cp {} output/ \;
+          test -n "$(find output -name '*.apk' -print -quit)"
+      - name: Upload APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SniperShooting-Android-APK
+          path: output/*.apk
+          retention-days: 14
