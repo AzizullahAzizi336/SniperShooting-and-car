@@ -22,6 +22,16 @@ jobs:
           if [ "${#archives[@]}" -eq 0 ]; then echo "No ZIP archive found"; exit 1; fi
           for archive in "${archives[@]}"; do unzip -oq "$archive" -d project; done
           find project -maxdepth 5 -type f | sort | head -250
+      - name: Inspect map selection and unlock rules
+        shell: bash
+        run: |
+          set -euo pipefail
+          find project -type f \\( -name '*.js' -o -name '*.html' \\) -print0 | while IFS= read -r -d '' f; do
+            if grep -Eiq 'map|unlock|locked|level|stage|select' "$f"; then
+              echo "===== $f ====="
+              grep -Ein -C 2 'unlock|locked|mapSelect|map-select|mapId|maps\s*=|levels\s*=|stage|selectMap|loadMap' "$f" | head -240 || true
+            fi
+          done
       - name: Locate Android project and inspect configuration
         id: project
         shell: bash
