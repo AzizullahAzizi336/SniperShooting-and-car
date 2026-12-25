@@ -46,6 +46,20 @@ jobs:
         run: |
           set -euo pipefail
           cd "$PROJECT_ROOT"
+          # The game engine imports the global THREE object from three.min.js.
+          # The original project archive omitted this runtime asset, leaving
+          # the splash animation visible while the game engine failed to load.
+          webroot="$(find "$PWD" -type f -path '*/assets/www/index.html' -print -quit | xargs -r dirname)"
+          if [ -z "$webroot" ]; then
+            echo "Web game assets (assets/www/index.html) were not found"
+            exit 1
+          fi
+          curl --fail --location --retry 3 --retry-delay 2 \
+            https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js \
+            --output "$webroot/three.min.js"
+          test -s "$webroot/three.min.js"
+          grep -q "THREE" "$webroot/three.min.js"
+          echo "Bundled Three.js runtime: $webroot/three.min.js ($(wc -c < "$webroot/three.min.js") bytes)"
           if [ -f ./gradlew ]; then
             chmod +x ./gradlew
             ./gradlew --no-daemon :app:assembleDebug
