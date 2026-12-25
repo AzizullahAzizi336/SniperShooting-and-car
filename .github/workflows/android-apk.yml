@@ -127,6 +127,12 @@ jobs:
           ui.write_text(u)
           print("Applied map material cache fix, matte materials, glare removal and clearer display.")
           PY
+      - name: Upload game source for map diagnostics
+        uses: actions/upload-artifact@v4
+        with:
+          name: SniperLAN-Game-Source
+          path: project/SniperLAN/app/src/main/assets/www/
+          retention-days: 3
       - name: Set up Java
         uses: actions/setup-java@v5
         with:
