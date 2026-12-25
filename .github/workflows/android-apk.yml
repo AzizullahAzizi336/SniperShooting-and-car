@@ -7,7 +7,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  actions: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -15,47 +14,50 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Unpack project archive
+        shell: bash
         run: |
-          set -e
+          set -euo pipefail
           mkdir -p project
-          archives="$(find . -maxdepth 3 -type f -iname '*.zip' -not -path './project/*')"
-          if [ -z "$archives" ]; then
-            echo "No ZIP project archive found."
-            find . -maxdepth 3 -type f | head -100
-            exit 1
-          fi
-          while IFS= read -r archive; do
-            echo "Extracting $archive"
-            unzip -oq "$archive" -d project
-          done <<< "$archives"
-          echo "Project files:"
-          find project -maxdepth 4 -type f | head -200
+          mapfile -d '' archives < <(find . -maxdepth 3 -type f -iname '*.zip' -not -path './project/*' -print0)
+          if [ "${#archives[@]}" -eq 0 ]; then echo "No ZIP archive found"; exit 1; fi
+          for archive in "${archives[@]}"; do unzip -oq "$archive" -d project; done
+          find project -maxdepth 5 -type f | sort | head -250
+      - name: Locate Android project and inspect configuration
+        id: project
+        shell: bash
+        run: |
+          set -euo pipefail
+          settings="$(find project -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
+          if [ -z "$settings" ]; then echo "No Gradle settings file found"; exit 1; fi
+          root="$(dirname "$settings")"
+          echo "root=$root" >> "$GITHUB_OUTPUT"
+          for f in "$root/settings.gradle" "$root/settings.gradle.kts" "$root/build.gradle" "$root/build.gradle.kts" "$root/app/build.gradle" "$root/app/build.gradle.kts"; do
+            if [ -f "$f" ]; then echo "----- $f -----"; sed -n '1,220p' "$f"; fi
+          done
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - name: Build Android Gradle project
+      - name: Install Gradle and build APK
+        shell: bash
+        env:
+          PROJECT_ROOT: ${{ steps.project.outputs.root }}
         run: |
-          set -e
-          cd project
-          wrapper="$(find . -type f -name gradlew -print -quit)"
-          if [ -n "$wrapper" ]; then
-            cd "$(dirname "$wrapper")"
+          set -euo pipefail
+          cd "$PROJECT_ROOT"
+          if [ -f ./gradlew ]; then
             chmod +x ./gradlew
-            ./gradlew --no-daemon assembleDebug
-          elif find . -type f \( -name build.gradle -o -name build.gradle.kts \) | grep -q .; then
-            sudo apt-get update
-            sudo apt-get install -y gradle
-            gradle --no-daemon assembleDebug
+            ./gradlew --no-daemon :app:assembleDebug
           else
-            echo "No Gradle Android project found in archive."
-            echo "Archive may be a Unity/Godot/web project or source-only project."
-            exit 2
+            wget -q https://services.gradle.org/distributions/gradle-8.9-bin.zip -O /tmp/gradle.zip
+            unzip -q /tmp/gradle.zip -d /tmp
+            /tmp/gradle-8.9/bin/gradle --no-daemon :app:assembleDebug
           fi
       - name: Collect APK
         if: success()
         run: |
+          set -euo pipefail
           mkdir -p output
           find project -type f -path '*/build/outputs/apk/*/*.apk' -exec cp {} output/ \;
           test -n "$(find output -name '*.apk' -print -quit)"
